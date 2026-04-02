@@ -24,6 +24,7 @@
 
 	export let atSelectedModel: Model | undefined;
 	export let selectedModels: [''];
+	export let openComposer = false;
 
 	export let history;
 
@@ -49,7 +50,11 @@
 
 	export let dragged = false;
 
-	let showLandingComposer = false;
+	let showLandingComposer = openComposer;
+
+	$: if (openComposer) {
+		showLandingComposer = true;
+	}
 
 	const activateLandingModel = async (model) => {
 		atSelectedModel = model;

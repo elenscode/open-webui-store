@@ -6,6 +6,7 @@
 	import { config, models as _models, settings } from '$lib/stores';
 
 	import Modal from '$lib/components/common/Modal.svelte';
+	import Search from '$lib/components/icons/Search.svelte';
 	import Sparkles from '$lib/components/icons/Sparkles.svelte';
 	import Star from '$lib/components/icons/Star.svelte';
 
@@ -16,9 +17,82 @@
 
 	let pinnedModelIds = [];
 	let pinnedModels = [];
-	let recommendedAgents = [];
+	let agentCandidates = [];
+	let filteredRecommendedAgents = [];
+	let activeTab = 'recommended';
+	let searchQuery = '';
 	let showAgentModal = false;
 	let selectedAgent = null;
+
+	const agentTabs = [
+		{ id: 'recommended', label: 'Recommended' },
+		{ id: 'coding', label: 'Coding' },
+		{ id: 'writing', label: 'Writing' }
+	];
+
+	const getModelKeywords = (model) => {
+		const tags = [
+			...(model?.tags ?? []),
+			...(model?.info?.meta?.tags ?? [])
+		]
+			.map((tag) => {
+				if (typeof tag === 'string') {
+					return tag;
+				}
+
+				return tag?.name ?? '';
+			})
+			.filter(Boolean)
+			.join(' ');
+
+		return [
+			model?.id,
+			model?.name,
+			model?.description,
+			model?.info?.meta?.description,
+			model?.owned_by,
+			tags
+		]
+			.filter(Boolean)
+			.join(' ')
+			.toLowerCase();
+	};
+
+	const modelMatchesTab = (model, tabId) => {
+		if (tabId === 'recommended') {
+			return true;
+		}
+
+		const keywords = getModelKeywords(model);
+		const matchers = {
+			coding: [
+				'code',
+				'coding',
+				'programming',
+				'developer',
+				'software',
+				'engineering',
+				'engineer',
+				'dev',
+				'copilot'
+			],
+			writing: [
+				'writing',
+				'writer',
+				'copywriting',
+				'copywriter',
+				'blog',
+				'content',
+				'email',
+				'marketing',
+				'article',
+				'essay',
+				'prose'
+			]
+		};
+
+		return matchers[tabId]?.some((keyword) => keywords.includes(keyword)) ?? false;
+	};
 
 	const toggleFavoriteModel = async (modelId: string) => {
 		const nextPinnedModels = pinnedModelIds.includes(modelId)
@@ -61,7 +135,7 @@
 		];
 
 		const seen = new Set();
-		recommendedAgents = preferredIds
+		agentCandidates = preferredIds
 			.map((id) => $_models.find((model) => model.id === id))
 			.filter((model) => {
 				if (!model?.id || seen.has(model.id) || (model?.info?.meta?.hidden ?? false)) {
@@ -70,9 +144,20 @@
 
 				seen.add(model.id);
 				return true;
-			})
-			.slice(0, 4);
+			});
 	}
+
+	$: filteredRecommendedAgents = agentCandidates
+		.filter((model) => modelMatchesTab(model, activeTab))
+		.filter((model) => {
+			const query = searchQuery.trim().toLowerCase();
+			if (!query) {
+				return true;
+			}
+
+			return getModelKeywords(model).includes(query);
+		})
+		.slice(0, 6);
 </script>
 
 <div class="w-full max-w-5xl mx-auto px-3 @sm:px-6 pt-6 pb-3 font-primary">
@@ -89,8 +174,21 @@
 			</div>
 		</div>
 
-		<div class="mt-3 max-w-xl text-sm text-gray-500 dark:text-gray-400">
-			{$i18n.t('Choose a favorite or agent to start a conversation.')}
+		<div class="mt-4 w-full max-w-xl">
+			<label
+				for="custom-landing-model-search"
+				class="flex items-center gap-3 rounded-2xl border border-gray-200 bg-white/90 px-4 py-3 text-sm text-gray-500 shadow-sm transition focus-within:border-sky-400 focus-within:text-sky-600 dark:border-gray-800 dark:bg-gray-900/80 dark:text-gray-400 dark:focus-within:border-sky-700 dark:focus-within:text-sky-300"
+			>
+				<Search className="size-4 shrink-0" strokeWidth="2.2" />
+				<input
+					id="custom-landing-model-search"
+					class="w-full bg-transparent text-sm text-gray-700 outline-hidden placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
+					type="text"
+					bind:value={searchQuery}
+					placeholder={$i18n.t('Search models, tags, or descriptions')}
+					autocomplete="off"
+				/>
+			</label>
 		</div>
 	</div>
 
@@ -129,16 +227,42 @@
 		</section>
 
 		<section>
-			<div class="text-sm font-semibold text-gray-900 dark:text-gray-100">
-				{$i18n.t('Recommended Agents')}
-			</div>
-			<div class="mt-1 text-xs text-gray-400 dark:text-gray-500">
-				{$i18n.t('These cards are generated from your available models.')}
+			<div class="flex flex-col gap-3 @sm:flex-row @sm:items-end @sm:justify-between">
+				<div>
+					<div class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+						{$i18n.t('Recommended Agents')}
+					</div>
+					<div class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+						{#if searchQuery.trim()}
+							{$i18n.t('Showing models that match your search and selected tab.')}
+						{:else}
+							{$i18n.t('These cards are generated from your available models.')}
+						{/if}
+					</div>
+				</div>
+
+				<div class="flex flex-wrap gap-2">
+					{#each agentTabs as tab}
+						<button
+							class={`rounded-full border px-3 py-1.5 text-sm transition ${
+								activeTab === tab.id
+									? 'border-sky-500 bg-sky-500 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-gray-950'
+									: 'border-gray-200 bg-white text-gray-600 hover:border-sky-300 hover:text-sky-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:border-sky-700 dark:hover:text-sky-300'
+							}`}
+							on:click={() => {
+								activeTab = tab.id;
+							}}
+							type="button"
+						>
+							{$i18n.t(tab.label)}
+						</button>
+					{/each}
+				</div>
 			</div>
 
-			{#if recommendedAgents.length > 0}
+			{#if filteredRecommendedAgents.length > 0}
 				<div class="mt-3 grid gap-3 @md:grid-cols-2">
-					{#each recommendedAgents as model}
+					{#each filteredRecommendedAgents as model}
 						<div
 							class="group rounded-3xl border border-gray-200/80 bg-white/85 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md dark:border-gray-800 dark:bg-gray-900/70 dark:hover:border-sky-700"
 						>
@@ -203,7 +327,19 @@
 				<div
 					class="mt-3 rounded-3xl border border-dashed border-gray-200 bg-gray-50/80 px-4 py-4 text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-400"
 				>
-					{$i18n.t('No visible models are available for recommendation.')}
+					{#if activeTab === 'recommended'}
+						{#if searchQuery.trim()}
+							{$i18n.t('No models matched your search.')}
+						{:else}
+							{$i18n.t('No visible models are available for recommendation.')}
+						{/if}
+					{:else}
+						{#if searchQuery.trim()}
+							{$i18n.t('No models matched your search in this tab.')}
+						{:else}
+							{$i18n.t('No models matched this tab yet.')}
+						{/if}
+					{/if}
 				</div>
 			{/if}
 		</section>
